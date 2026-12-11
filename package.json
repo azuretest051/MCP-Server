@@ -1,0 +1,54 @@
+{
+  "name": "project-m3-mcp-server",
+  "version": "1.0.0",
+  "description": "Universal Productivity MCP Server — send email and append to Google Docs",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "universal-productivity-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "start:stdio": "node dist/index.js --stdio",
+    "start:http": "node dist/index.js --http",
+    "dev": "tsx src/index.ts",
+    "dev:http": "tsx src/index.ts --http",
+    "auth": "tsx scripts/auth-setup.ts",
+    "typecheck": "tsc --noEmit",
+    "docker:build": "docker build -t universal-productivity-mcp .",
+    "docker:run": "docker run --rm -p 3000:3000 --env-file .env -e HOST=0.0.0.0 -e MCP_TRANSPORT=http universal-productivity-mcp",
+    "vercel:dev": "vercel dev"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "gmail",
+    "google-docs",
+    "productivity"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "googleapis": "^191.0.0",
+    "nodemailer": "^10.6.6",
+    "open": "^11.0.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^25.5.0",
+    "@types/nodemailer": "^8.0.2",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}

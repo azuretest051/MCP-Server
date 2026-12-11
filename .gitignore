@@ -1,0 +1,13 @@
+node_modules/
+dist/
+logs/
+.env
+.env.local
+.vercel
+token.json
+credentials.json
+*.log
+err.txt
+http-err.log
+.DS_Store
+Thumbs.db
