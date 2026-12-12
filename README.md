@@ -4,8 +4,10 @@ Production-ready **Model Context Protocol (MCP)** server that exposes:
 
 | Tool | Description |
 |------|-------------|
-| `send_email` | Send email via Gmail API (or SMTP fallback) |
+| `create_document` | Create a new Google Doc with title + full body (AI Agent pulse) |
+| `create_draft` | Create a Gmail **draft only** (never sends) |
 | `append_to_google_doc` | Append text to an existing Google Doc |
+| `send_email` | Send email via Gmail API (or SMTP fallback) |
 
 Supports **stdio** (Cursor, Claude Desktop) and **Streamable HTTP / SSE** (remote/custom agents).
 
@@ -62,6 +64,30 @@ Set `MCP_API_KEY` and send `Authorization: Bearer <key>` for non-health routes.
 ---
 
 ## MCP Tools
+
+### `create_document`
+
+```json
+{
+  "title": "Groww Weekly Pulse — 2026-12-11",
+  "content": "Full pulse body…"
+}
+```
+
+Aliases accepted by `/invoke`: `docs_create`, `create_doc`.
+
+### `create_draft`
+
+```json
+{
+  "to": "me",
+  "subject": "Groww Weekly Pulse — 2026-12-11",
+  "body": "Draft body…",
+  "send": false
+}
+```
+
+Aliases accepted by `/invoke`: `gmail_create_draft`, `drafts_create`. **Never sends.**
 
 ### `send_email`
 
@@ -207,9 +233,22 @@ MCP_API_KEY=<strong-random-secret>
 
 `HOST` / `MCP_TRANSPORT` default to `0.0.0.0` and `http` when `VERCEL` is set. After deploy, connect clients to `https://<project>.vercel.app/mcp` with `Authorization: Bearer <MCP_API_KEY>`. Legacy `/sse` returns `501` on Vercel (use local `npm run start:http` for SSE).
 
+Agent JSON bridge (used by Groww Weekly Pulse via `GROWW_MCP_INVOKE`):
+
+```text
+POST https://<project>.vercel.app/invoke
+Authorization: Bearer <MCP_API_KEY>
+{ "server": "google-docs", "tool": "create_document", "arguments": { ... } }
+```
+
 ```bash
 # Vercel local runtime (after vercel link + env)
 npm run vercel:dev
+
+# Local AI Agent bridge smoke (stdin JSON → stdout JSON)
+set MCP_HTTP_URL=https://<project>.vercel.app
+set MCP_API_KEY=...
+echo {"server":"docs","tool":"create_document","arguments":{"title":"t","content":"c"}} | npm run bridge
 ```
 
 ---

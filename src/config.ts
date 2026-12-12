@@ -201,6 +201,7 @@ export function loadConfig(options?: {
 }
 
 export const GOOGLE_SCOPES = [
-  "https://www.googleapis.com/auth/gmail.send",
+  // compose covers drafts.create + messages.send (needed for AI Agent draft-only delivery)
+  "https://www.googleapis.com/auth/gmail.compose",
   "https://www.googleapis.com/auth/documents",
 ] as const;

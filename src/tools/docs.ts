@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { docs_v1 } from "googleapis";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { getDocsClient } from "../auth/google.js";
-import { successResult, toToolError } from "../lib/errors.js";
+import { errorResult, successResult, toToolError } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 
 export const appendToGoogleDocInputSchema = {
@@ -42,6 +42,44 @@ export const APPEND_TO_GOOGLE_DOC_DESCRIPTION =
   "Requires the document_id from the Docs URL. " +
   "Returns the document title, URL, and characters appended.";
 
+export const createDocumentInputSchema = {
+  title: z
+    .string()
+    .min(1)
+    .describe("Title for the new Google Document"),
+  content: z
+    .string()
+    .optional()
+    .describe("Full document body (plain text or markdown-formatted)"),
+  body: z
+    .string()
+    .optional()
+    .describe("Alias for content (AI Agent / Docs MCP compatibility)"),
+  text: z
+    .string()
+    .optional()
+    .describe("Alias for content (AI Agent / Docs MCP compatibility)"),
+};
+
+export const createDocumentSchema = z
+  .object(createDocumentInputSchema)
+  .transform((input) => ({
+    title: input.title,
+    content: (input.content || input.body || input.text || "").trim()
+      ? input.content || input.body || input.text || ""
+      : "",
+  }))
+  .refine((input) => input.content.length > 0, {
+    message: "One of content, body, or text is required",
+  });
+
+export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;
+
+export const CREATE_DOCUMENT_DESCRIPTION =
+  "Creates a new Google Document with the given title and full body content. " +
+  "Use for weekly pulses and other one-shot notes that need a fresh Doc. " +
+  "Returns id/doc_id and url/doc_url.";
+
 /**
  * Google Docs body end index is the last structural element's endIndex.
  * Insertions must use endIndex - 1 (before the final newline of the segment).
@@ -71,6 +109,69 @@ export function composeAppendText(input: AppendToGoogleDocInput): string {
   }
   parts.push(input.content);
   return parts.join("");
+}
+
+export async function handleCreateDocument(
+  args: unknown,
+): Promise<CallToolResult> {
+  const started = Date.now();
+  try {
+    const input = createDocumentSchema.parse(args);
+    logger.info("create_document invoked", {
+      title: input.title,
+      contentLength: input.content.length,
+    });
+
+    const docs = getDocsClient();
+    const created = await docs.documents.create({
+      requestBody: { title: input.title },
+    });
+    const documentId = created.data.documentId;
+    if (!documentId) {
+      return errorResult("Google Docs create returned no documentId");
+    }
+
+    if (input.content.trim()) {
+      await docs.documents.batchUpdate({
+        documentId,
+        requestBody: {
+          requests: [
+            {
+              insertText: {
+                location: { index: 1 },
+                text: input.content,
+              },
+            },
+          ],
+        },
+      });
+    }
+
+    const url = `https://docs.google.com/document/d/${documentId}/edit`;
+    const result = successResult({
+      ok: true,
+      id: documentId,
+      doc_id: documentId,
+      documentId,
+      document_id: documentId,
+      title: input.title,
+      url,
+      doc_url: url,
+      charactersWritten: input.content.length,
+    });
+
+    logger.info("create_document completed", {
+      documentId,
+      charactersWritten: input.content.length,
+      latencyMs: Date.now() - started,
+    });
+    return result;
+  } catch (error) {
+    logger.info("create_document failed", {
+      latencyMs: Date.now() - started,
+    });
+    return toToolError(error, "create_document");
+  }
 }
 
 export async function handleAppendToGoogleDoc(

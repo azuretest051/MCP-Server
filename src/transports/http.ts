@@ -9,7 +9,12 @@ import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { AppConfig } from "../config.js";
-import { createMcpServer, SERVER_NAME, SERVER_VERSION } from "../server.js";
+import {
+  createMcpServer,
+  invokeToolByName,
+  SERVER_NAME,
+  SERVER_VERSION,
+} from "../server.js";
 import { logger } from "../lib/logger.js";
 
 const MAX_SESSIONS = 100;
@@ -95,6 +100,60 @@ export function createHttpApp(
       mailProvider: config.MAIL_PROVIDER,
       sessionMode,
     });
+  });
+
+  /**
+   * Lightweight JSON bridge for AI agents (GROWW_MCP_INVOKE).
+   * Body: { "server"?: string, "tool": string, "arguments": object }
+   * Returns a flat JSON object (parses MCP text content when possible).
+   */
+  app.post("/invoke", async (req, res) => {
+    try {
+      const tool =
+        typeof req.body?.tool === "string" ? req.body.tool.trim() : "";
+      const args =
+        req.body?.arguments && typeof req.body.arguments === "object"
+          ? req.body.arguments
+          : {};
+      if (!tool) {
+        res.status(400).json({ error: "Missing tool name" });
+        return;
+      }
+
+      logger.info("HTTP /invoke", {
+        server: req.body?.server ?? null,
+        tool,
+      });
+      const result = await invokeToolByName(config, tool, args);
+      if (result.isError) {
+        const message =
+          result.content
+            ?.map((c) => ("text" in c ? c.text : ""))
+            .filter(Boolean)
+            .join("\n") || "Tool failed";
+        res.status(400).json({ error: message, tool });
+        return;
+      }
+
+      const text = result.content
+        ?.map((c) => ("text" in c ? c.text : ""))
+        .filter(Boolean)
+        .join("\n");
+      let payload: unknown = { ok: true, tool, raw: text };
+      if (text) {
+        try {
+          payload = JSON.parse(text);
+        } catch {
+          payload = { ok: true, tool, text };
+        }
+      }
+      res.json(payload);
+    } catch (error) {
+      logger.error("Error handling /invoke", error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Internal server error",
+      });
+    }
   });
 
   // ---------------------------------------------------------------------------

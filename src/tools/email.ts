@@ -38,6 +38,67 @@ export const SEND_EMAIL_DESCRIPTION =
   "Use this when the user asks to email someone. " +
   "Returns messageId and confirmation details on success.";
 
+export const createDraftInputSchema = {
+  to: z
+    .string()
+    .optional()
+    .describe(
+      "Recipient email, or 'me' to draft to the authenticated Gmail account",
+    ),
+  recipient: z
+    .string()
+    .optional()
+    .describe("Alias for to (AI Agent / Gmail MCP compatibility)"),
+  subject: z.string().min(1).describe("Subject line of the draft"),
+  body: z.string().optional().describe("Plain text draft body"),
+  text: z
+    .string()
+    .optional()
+    .describe("Alias for body (AI Agent / Gmail MCP compatibility)"),
+  send: z
+    .boolean()
+    .optional()
+    .default(false)
+    .describe("Must be false — this tool creates a draft only and never sends"),
+  cc: z
+    .array(z.email())
+    .optional()
+    .describe("Optional CC addresses"),
+  is_html: z
+    .boolean()
+    .optional()
+    .default(false)
+    .describe("Whether the body should be parsed as HTML"),
+};
+
+export const createDraftSchema = z
+  .object(createDraftInputSchema)
+  .transform((input) => ({
+    to: input.to || input.recipient || "",
+    subject: input.subject,
+    body: input.body || input.text || "",
+    send: input.send ?? false,
+    cc: input.cc,
+    is_html: input.is_html ?? false,
+  }))
+  .refine((input) => input.to.length > 0, {
+    message: "One of to or recipient is required",
+  })
+  .refine((input) => input.body.length > 0, {
+    message: "One of body or text is required",
+  })
+  .refine((input) => input.send !== true, {
+    message: "create_draft refuses send=true (draft-only hard rule)",
+  });
+
+export type CreateDraftInput = z.infer<typeof createDraftSchema>;
+
+export const CREATE_DRAFT_DESCRIPTION =
+  "Creates a Gmail DRAFT only (never sends). " +
+  "Use for weekly pulse delivery and other review-before-send workflows. " +
+  "Accepts to='me' to target the authenticated mailbox. " +
+  "Returns id/draft_id with sent=false.";
+
 function buildMimeMessage(input: SendEmailInput, from?: string): string {
   const headers: string[] = [];
   if (from) {
@@ -133,6 +194,77 @@ async function sendViaSmtp(
     subject: input.subject,
     isHtml: Boolean(input.is_html),
   });
+}
+
+async function resolveRecipient(to: string): Promise<string> {
+  const trimmed = to.trim();
+  if (trimmed.toLowerCase() !== "me") {
+    return trimmed;
+  }
+  const gmail = getGmailClient();
+  const profile = await gmail.users.getProfile({ userId: "me" });
+  const email = profile.data.emailAddress?.trim();
+  if (!email) {
+    throw new Error("Could not resolve Gmail profile email for to='me'");
+  }
+  return email;
+}
+
+export async function handleCreateDraft(
+  args: unknown,
+): Promise<CallToolResult> {
+  const started = Date.now();
+  try {
+    const input = createDraftSchema.parse(args);
+    const to = await resolveRecipient(input.to);
+
+    logger.info("create_draft invoked", {
+      to,
+      hasCc: Boolean(input.cc?.length),
+      isHtml: Boolean(input.is_html),
+    });
+
+    const gmail = getGmailClient();
+    const mime = buildMimeMessage(
+      {
+        to,
+        subject: input.subject,
+        body: input.body,
+        cc: input.cc,
+        is_html: input.is_html,
+      },
+      undefined,
+    );
+    const raw = toBase64Url(mime);
+    const response = await gmail.users.drafts.create({
+      userId: "me",
+      requestBody: {
+        message: { raw },
+      },
+    });
+
+    const draftId = response.data.id ?? "unknown";
+    const messageId = response.data.message?.id ?? null;
+    const result = successResult({
+      ok: true,
+      id: draftId,
+      draft_id: draftId,
+      draftId,
+      message_id: messageId,
+      to,
+      subject: input.subject,
+      sent: false,
+    });
+
+    logger.info("create_draft completed", {
+      draftId,
+      latencyMs: Date.now() - started,
+    });
+    return result;
+  } catch (error) {
+    logger.info("create_draft failed", { latencyMs: Date.now() - started });
+    return toToolError(error, "create_draft");
+  }
 }
 
 export async function handleSendEmail(

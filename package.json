@@ -15,6 +15,7 @@
     "dev": "tsx src/index.ts",
     "dev:http": "tsx src/index.ts --http",
     "auth": "tsx scripts/auth-setup.ts",
+    "bridge": "node scripts/agent-bridge.mjs",
     "typecheck": "tsc --noEmit",
     "vercel:dev": "vercel dev"
   },
