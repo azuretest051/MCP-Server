@@ -18,8 +18,8 @@ export type HttpSessionMode = "stateful" | "stateless";
 
 export interface CreateHttpAppOptions {
   /**
-   * `stateful` — in-memory sessions (Railway / long-lived Node process).
-   * `stateless` — per-request transport (Vercel / serverless); JSON responses, no SSE.
+   * `stateful` — in-memory sessions (local `npm run start:http`).
+   * `stateless` — per-request transport (Vercel); JSON responses, no SSE.
    */
   sessionMode?: HttpSessionMode;
 }
@@ -58,7 +58,7 @@ function apiKeyMiddleware(config: AppConfig) {
 }
 
 /**
- * Build the Express app used by Railway (`listen`) and Vercel (default export).
+ * Build the Express app used by local HTTP (`listen`) and Vercel (default export).
  */
 export function createHttpApp(
   config: AppConfig,
@@ -130,13 +130,13 @@ export function createHttpApp(
     app.get("/sse", (_req, res) => {
       res.status(501).json({
         error:
-          "Legacy SSE is not supported in serverless mode. Use Streamable HTTP POST /mcp, or deploy on Railway for /sse.",
+          "Legacy SSE is not supported on Vercel. Use Streamable HTTP POST /mcp, or run locally with `npm run start:http` for /sse.",
       });
     });
     app.post("/messages", (_req, res) => {
       res.status(501).json({
         error:
-          "Legacy SSE is not supported in serverless mode. Use Streamable HTTP POST /mcp, or deploy on Railway for /sse.",
+          "Legacy SSE is not supported on Vercel. Use Streamable HTTP POST /mcp, or run locally with `npm run start:http` for /sse.",
       });
     });
   } else {

@@ -2,7 +2,7 @@
  * Vercel Express entrypoint (zero-config detection looks for src/app.ts).
  * Exports the HTTP app; does not call listen().
  *
- * Local CLI / Railway continue to use src/index.ts → startHttpTransport().
+ * Local CLI continues to use src/index.ts → startHttpTransport().
  */
 import { loadConfig, isCloudPlatform } from "./config.js";
 import { initGoogleAuth } from "./auth/google.js";

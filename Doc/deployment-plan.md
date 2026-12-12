@@ -1,34 +1,30 @@
-# Deployment Plan: Universal Productivity MCP Server
+# Deployment Plan: Universal Productivity MCP Server on Vercel
 
-This plan deploys the MCP server as a **remote Streamable HTTP** service. You can host it on:
-
-| Platform | Runtime model | Best for |
-|----------|---------------|----------|
-| **[Vercel](https://vercel.com)** | Serverless Function (Express → Fluid compute) | Fast deploys, Streamable HTTP `/mcp` |
-| **[Railway](https://railway.app)** | Long-lived container (`Dockerfile`) | Full HTTP + **legacy SSE** (`/sse`) |
-
-Local clients (Cursor, Claude Desktop) keep using **stdio**. Cloud hosts are for remote/custom agents and any client that speaks MCP over HTTP.
-
-**Out of scope on cloud:** `stdio` transport (process-local only). OAuth browser flow (`npm run auth`) stays local; only the resulting refresh token is stored as an env var.
+This plan deploys the MCP server as a **remote Streamable HTTP** service on [Vercel](https://vercel.com). Local clients (Cursor, Claude Desktop) keep using **stdio**; Vercel is for remote/custom agents and any client that can speak MCP over HTTP.
 
 ---
 
-## 1. Choose a platform
+## 1. Goal
 
-| Need | Prefer |
+| Item | Target |
 |------|--------|
-| Streamable HTTP (`/mcp`) only | **Vercel** or Railway |
-| Legacy SSE (`/sse` + `/messages`) | **Railway** (Vercel returns `501` for SSE) |
-| Sticky in-memory MCP sessions | **Railway** (stateful) |
-| Zero-ops Git deploy + preview URLs | **Vercel** (stateless `/mcp`) |
+| Platform | Vercel (Express → single Fluid Function) |
+| Transport | Streamable HTTP at `/mcp` (**stateless**) |
+| Runtime | Node.js **20+** |
+| Public URL | `https://<project>.vercel.app` (or custom domain) |
+| Auth | `MCP_API_KEY` bearer on all routes except `/health` and `/ready` |
 
-Both platforms need the same secrets: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `MCP_API_KEY`.
+**Out of scope on Vercel**
+
+- `stdio` transport (process-local only)
+- Legacy SSE (`/sse` + `/messages`) — returns **501**; use local `npm run start:http` if you need SSE
+- OAuth browser flow (`npm run auth`) — stays local; only the refresh token is stored in Vercel env
 
 ---
 
 ## 2. Pre-deploy checklist (local)
 
-Complete these **before** creating a Vercel or Railway project.
+Complete these **before** creating the Vercel project.
 
 ### 2.1 Google Cloud
 
@@ -44,13 +40,12 @@ cp .env.example .env
 npm run auth
 ```
 
-5. Copy the printed **`GOOGLE_REFRESH_TOKEN`** (also written into `token.json`). Paste it into Vercel/Railway env vars — **do not commit** `token.json`, `credentials.json`, or `.env`.
+5. Copy the printed **`GOOGLE_REFRESH_TOKEN`** (also written into `token.json`). You will paste this into Vercel Environment Variables — **do not commit** `token.json`, `credentials.json`, or `.env`.
 
 ### 2.2 Verify HTTP locally
 
 ```bash
 npm run build
-# Bind like a public host will
 set HOST=0.0.0.0
 set MCP_TRANSPORT=http
 set MCP_API_KEY=dev-test-key
@@ -66,47 +61,41 @@ curl http://127.0.0.1:3000/ready
 curl -H "Authorization: Bearer dev-test-key" http://127.0.0.1:3000/mcp
 ```
 
+Optional: exercise the Vercel entrypoint locally after linking the project:
+
+```bash
+npm run vercel:dev
+```
+
 ### 2.3 Repo readiness
 
-- Source is in Git (GitHub/GitLab/Bitbucket) so the host can deploy from the repo.
-- `.gitignore` excludes `.env`, `token.json`, `credentials.json`, `dist/`, `logs/`.
-- Repo includes:
-  - **Vercel:** `src/app.ts` (Express default export), `vercel.json`
-  - **Railway:** `Dockerfile`, `.dockerignore`, `railway.toml`
+- Source is in Git (e.g. GitHub) so Vercel can deploy from the repo.
+- `.gitignore` excludes `.env`, `token.json`, `credentials.json`, `dist/`, `logs/`, `.vercel`.
+- Repo includes **`src/app.ts`** (Express default export) and **`vercel.json`**.
 
 ---
 
-## 3. Critical platform settings
+## 3. Critical Vercel settings
 
 These differ from local defaults and **will break** the deploy if wrong.
 
-| Variable / setting | Local default | Cloud value | Why |
-|--------------------|---------------|-------------|-----|
-| `MCP_TRANSPORT` | `stdio` | `http` (auto if unset on Railway/Vercel) | Remote clients need HTTP |
-| `HOST` | `127.0.0.1` | `0.0.0.0` (auto if unset on cloud) | Railway container bind; ignored for listen on Vercel |
-| `PORT` | `3000` | Railway: leave unset (injected). Vercel: unused | Do not hardcode on Railway |
-| `MCP_API_KEY` | empty | **required** | Public HTTP / serverless refuses to start without it |
+| Variable / setting | Local default | Vercel value | Why |
+|--------------------|---------------|--------------|-----|
+| `MCP_TRANSPORT` | `stdio` | `http` (auto when `VERCEL` is set) | Remote clients need HTTP |
+| `HOST` | `127.0.0.1` | auto `0.0.0.0` if unset | Public HTTP path requires `MCP_API_KEY` |
+| `PORT` | `3000` | *(unused)* | Serverless — do not rely on listen/`PORT` |
+| `MCP_API_KEY` | empty | **required** | App refuses public/serverless HTTP without it |
 | `GOOGLE_REFRESH_TOKEN` | often via `token.json` | **env var** | Ephemeral filesystem; do not upload `token.json` |
 
-Platform detection:
+Platform detection uses `VERCEL` / `VERCEL_ENV`. Explicit env vars always win over auto-defaults.
 
-- **Vercel:** `VERCEL` / `VERCEL_ENV` → serverless + **stateless** `/mcp` (`enableJsonResponse`)
-- **Railway:** `RAILWAY_*` → long-lived + **stateful** sessions + legacy SSE
-- Also detects Render / Fly for generic cloud defaults
-
-Explicit env vars always win over auto-defaults.
+**Session mode on Vercel:** stateless Streamable HTTP (`enableJsonResponse`). No sticky in-memory sessions across invocations.
 
 ---
 
-## 4. Deploy on Vercel
+## 4. Vercel project setup
 
 ### 4.1 How it works
-
-- Entrypoint: **`src/app.ts`** — imports Express, **default-exports** the app (no `listen()`).
-- Vercel wraps that Express app as a **single Function** (Fluid compute).
-- Session mode: **stateless** Streamable HTTP (per-request transport). Compatible with serverless cold starts and multiple instances.
-- Legacy **`/sse` and `/messages` return `501`** — use Railway if you need SSE.
-- Function timeout: `vercel.json` sets `maxDuration: 60` (raise/lower per your Vercel plan limits).
 
 ```
 Local: npm run auth  →  GOOGLE_REFRESH_TOKEN
@@ -115,19 +104,23 @@ Local: npm run auth  →  GOOGLE_REFRESH_TOKEN
 Git push / vercel deploy
                 │
                 ▼
-   Vercel builds Express from src/app.ts
+   Vercel detects Express via src/app.ts
                 │
                 ▼
    HTTPS → /health /ready /mcp  (Bearer MCP_API_KEY)
 ```
 
-### 4.2 Create the project
+- Entrypoint: **`src/app.ts`** — imports Express, **default-exports** the app (no `listen()`).
+- Vercel wraps that Express app as a **single Function** (Fluid compute by default).
+- `vercel.json` sets `buildCommand` / `installCommand` and `maxDuration: 60` for tool latency headroom.
+
+### 4.2 Create the project (dashboard)
 
 1. Sign in at [vercel.com](https://vercel.com) → **Add New… → Project**.
-2. Import this Git repository.
-3. Framework should detect **Express** via `src/app.ts`. Keep root directory as the repo root.
+2. Import this Git repository (e.g. `azuretest051/MCP-Server`).
+3. Framework should detect **Express** via `src/app.ts`. Keep **Root Directory** as the repo root.
 4. Do **not** set an Output Directory for this backend.
-5. Add Environment Variables (Production + Preview as needed) before the first deploy:
+5. Add **Environment Variables** (Production + Preview as needed) **before** the first production deploy:
 
 ```env
 GOOGLE_CLIENT_ID=....apps.googleusercontent.com
@@ -144,7 +137,7 @@ GOOGLE_REDIRECT_URI=http://localhost:3001/oauth2callback
 # MCP_TRANSPORT=http
 ```
 
-If using SMTP for mail:
+If using SMTP instead of Gmail for mail:
 
 ```env
 MAIL_PROVIDER=smtp
@@ -158,7 +151,9 @@ SMTP_FROM=...
 
 `GOOGLE_*` credentials are still required for `append_to_google_doc`.
 
-6. Deploy. Note the URL, e.g. `https://project-m3-mcp-server.vercel.app`.
+6. Deploy. Note the URL, e.g. `https://mcp-server.vercel.app`.
+
+**Security:** Never put refresh tokens or API keys in the repo, commit messages, or client configs that get committed.
 
 ### 4.3 CLI alternative
 
@@ -166,25 +161,31 @@ SMTP_FROM=...
 npm i -g vercel
 vercel login
 vercel link
+# add secrets (or set them in the dashboard)
 vercel env add MCP_API_KEY
-# …add Google vars similarly
+vercel env add GOOGLE_CLIENT_ID
+vercel env add GOOGLE_CLIENT_SECRET
+vercel env add GOOGLE_REFRESH_TOKEN
 vercel --prod
 ```
 
-Local Vercel runtime (uses project env):
+---
 
-```bash
-npm run vercel:dev
-```
-
-### 4.4 Post-deploy checks (Vercel)
+## 5. Post-deploy verification
 
 Replace `BASE` and `KEY` with your Vercel URL and `MCP_API_KEY`.
 
 ```bash
+# Liveness (no auth) — expect sessionMode: "stateless"
 curl -sS https://BASE/health
+
+# Readiness (no auth) — expect hasRefreshToken: true
 curl -sS https://BASE/ready
+
+# Protected route — expect 401 without key
 curl -sS -o /dev/null -w "%{http_code}\n" https://BASE/mcp
+
+# Initialize via Streamable HTTP (auth gate should pass)
 curl -sS -H "Authorization: Bearer KEY" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -192,116 +193,34 @@ curl -sS -H "Authorization: Bearer KEY" \
   https://BASE/mcp
 ```
 
-Expect `/health` → `sessionMode: "stateless"`. Expect `/sse` → `501`.
+Expect `/sse` → **501**.
 
-### 4.5 Vercel-specific notes
+Functional checks via an MCP HTTP client (or Cursor remote MCP config):
 
-| Topic | Guidance |
-|-------|----------|
-| Cold starts | First request after idle may be slower; keep `maxDuration` high enough for Gmail/Docs round-trips |
-| Plan limits | Hobby/Pro caps on `maxDuration` differ — align `vercel.json` with your plan |
-| SSE | Not supported in serverless mode |
-| Secrets | Project → Settings → Environment Variables only; never commit |
-| Rollback | Vercel → Deployments → Promote previous deployment |
-
----
-
-## 5. Deploy on Railway
-
-### 5.1 How it works
-
-- Builder: **`railway.toml`** → Docker (`Dockerfile`), start `node dist/index.js --http`.
-- Session mode: **stateful** in-memory Map (Streamable HTTP sessions + legacy SSE).
-- Healthcheck: `GET /health`.
-
-```
-Local: npm run auth  →  GOOGLE_REFRESH_TOKEN
-                │
-                ▼
-Git push  →  Railway Docker build (tsc in build stage → runtime image)
-                │
-                ▼
-        Start: node dist/index.js --http
-                │
-                ▼
-   Listen 0.0.0.0:$PORT
-                │
-        ┌───────┴────────┐
-        ▼                ▼
-   GET /health      /mcp  /sse  (Bearer MCP_API_KEY)
-```
-
-### 5.2 Create the service
-
-1. Sign in at [railway.app](https://railway.app) → **New Project**.
-2. **Deploy from GitHub repo** → select this repository.
-3. Railway reads `railway.toml` and builds with the root **`Dockerfile`** (Node 20).
-
-| Setting | Value (from repo) |
-|---------|-------------------|
-| **Builder** | `DOCKERFILE` |
-| **Dockerfile** | Multi-stage: `npm ci` → `tsc` → production `npm ci --omit=dev` |
-| **Start Command** | `node dist/index.js --http` |
-| **Healthcheck** | `GET /health` |
-
-Notes:
-
-- Do not use `npm run start:stdio` on Railway.
-- If you switch to Nixpacks: Build `npm run build`, Start `node dist/index.js --http`, and ensure the build phase installs `devDependencies` (or move `typescript` into `dependencies`).
-
-### 5.3 Networking & variables
-
-1. **Settings → Networking → Generate Domain** (or custom domain).
-2. Optional healthcheck path: `/health`.
-3. In **Variables**, set:
-
-```env
-GOOGLE_CLIENT_ID=....apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=....
-GOOGLE_REFRESH_TOKEN=....
-MCP_API_KEY=<long-random-secret>
-
-# Optional overrides (auto-set on Railway if omitted)
-# MCP_TRANSPORT=http
-# HOST=0.0.0.0
-# PORT is provided by Railway — do not hardcode
-
-LOG_LEVEL=info
-MAIL_PROVIDER=gmail
-GOOGLE_REDIRECT_URI=http://localhost:3001/oauth2callback
-```
-
-### 5.4 Post-deploy checks (Railway)
-
-```bash
-curl -sS https://BASE/health
-curl -sS https://BASE/ready
-curl -sS -o /dev/null -w "%{http_code}\n" https://BASE/mcp
-curl -sS -H "Authorization: Bearer KEY" \
-  -H "Content-Type: application/json" \
-  -H "Accept: application/json, text/event-stream" \
-  https://BASE/mcp
-```
-
-Functional checks: call `send_email` and `append_to_google_doc` via an MCP HTTP client.
+1. `send_email` to a mailbox you control.
+2. `append_to_google_doc` with a real `document_id` shared with the Google account that owns the refresh token.
 
 ---
 
 ## 6. Client connection (after deploy)
 
-### 6.1 Streamable HTTP (preferred — Vercel & Railway)
+### 6.1 Streamable HTTP (required on Vercel)
 
-Endpoint: `https://<your-domain>/mcp`
+Endpoint: `https://<your-vercel-domain>/mcp`
+
+Clients must send:
 
 ```http
 Authorization: Bearer <MCP_API_KEY>
 ```
 
+Example conceptual config for HTTP-capable MCP clients:
+
 ```json
 {
   "mcpServers": {
     "universal-productivity-remote": {
-      "url": "https://<your-domain>/mcp",
+      "url": "https://<your-vercel-domain>/mcp",
       "headers": {
         "Authorization": "Bearer <MCP_API_KEY>"
       }
@@ -310,41 +229,41 @@ Authorization: Bearer <MCP_API_KEY>
 }
 ```
 
-Exact schema varies by client. Prefer Streamable HTTP `/mcp` over legacy SSE when supported.
+Exact schema varies by client (Cursor, custom agents, OpenAI tooling).
 
-### 6.2 Legacy SSE (Railway only)
+### 6.2 Legacy SSE
 
-- Connect: `GET https://<railway-domain>/sse` with the same `Authorization` header.
-- Messages: `POST https://<railway-domain>/messages?sessionId=...`
-- On Vercel these routes return **501**.
+Not available on Vercel (`501`). For SSE during development, run locally:
+
+```bash
+MCP_TRANSPORT=http MCP_API_KEY=dev-secret npm run start:http
+```
 
 ### 6.3 Local Cursor / Claude Desktop
 
-Keep using **stdio** against a local `dist/index.js` build. Point remote-only agents at Vercel or Railway.
+Keep using **stdio** against a local `dist/index.js` build. Point remote-only agents at Vercel.
 
 ---
 
-## 7. Optional hardening
+## 7. Optional hardening / production extras
 
 | Item | Recommendation |
 |------|----------------|
-| Custom domain | Vercel Domains or Railway custom domain + HTTPS |
-| Key rotation | Rotate `MCP_API_KEY` in host env; update all clients |
+| Custom domain | Vercel Domains + HTTPS |
+| Key rotation | Rotate `MCP_API_KEY` in Vercel env; update all clients |
 | Refresh token expiry | On `invalid_grant` / 401 from Google, re-run `npm run auth` locally and update `GOOGLE_REFRESH_TOKEN` |
-| Logging | `LOG_LEVEL=info` (or `warn`); stderr → platform log stream |
-| Sessions (Railway) | Cap via `MAX_SESSIONS`; start with **1 replica** (in-memory sessions are not shared) |
-| Sessions (Vercel) | Stateless — no sticky session requirement |
-| Dockerfile | Node 20 multi-stage, non-root `node` user, `HOST=0.0.0.0` |
-| `vercel.json` | `maxDuration` for `/mcp` tool latency headroom |
+| Logging | `LOG_LEVEL=info` (or `warn`); stderr → Vercel Runtime Logs |
+| Duration | Align `vercel.json` `maxDuration` with your plan limits (Gmail/Docs round-trips) |
+| Cold starts | First request after idle may be slower; Fluid compute reduces idle cold starts |
 
 ---
 
 ## 8. Rollback & ops
 
-1. **Bad deploy:** Redeploy/promote the previous successful deployment (Vercel Deployments or Railway Deployments).
-2. **Config-only fix:** Change env vars → redeploy / restart.
+1. **Bad deploy:** Vercel → Deployments → Promote previous successful deployment Instant Rollback.
+2. **Config-only fix:** Change Environment Variables → Redeploy.
 3. **Google auth failure:** Update `GOOGLE_REFRESH_TOKEN` after local `npm run auth`; no code change required.
-4. **Crash / 500 loop:** Check logs for missing `GOOGLE_*`, missing `MCP_API_KEY`, or build failures.
+4. **Function errors:** Check Runtime Logs for missing `GOOGLE_*` / `MCP_API_KEY` or unhandled exceptions.
 
 ---
 
@@ -352,15 +271,14 @@ Keep using **stdio** against a local `dist/index.js` build. Point remote-only ag
 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
-| Connection refused (Railway) | `HOST=127.0.0.1` | Unset `HOST` or set `HOST=0.0.0.0` |
-| Process / function errors on boot | Missing Google env, refresh token, or `MCP_API_KEY` | Set all four required secrets |
-| Vercel build finds wrong entry | Missing `src/app.ts` Express export | Keep `src/app.ts` as default export; CLI stays in `src/index.ts` |
-| `/sse` is 501 on Vercel | Expected in serverless mode | Use `/mcp` or deploy SSE on Railway |
+| Function errors on boot | Missing Google env, refresh token, or `MCP_API_KEY` | Set all four required secrets in Vercel |
+| Build / wrong entrypoint | Missing Express export from `src/app.ts` | Keep `src/app.ts` as default export; CLI stays in `src/index.ts` |
 | `/mcp` returns 401 | Missing/wrong bearer | Align client header with `MCP_API_KEY` |
-| Tools fail with re-auth guidance | Revoked/expired refresh token | Re-run `npm run auth`, update host env |
-| `/ready` is 503 | No refresh token loaded | Set `GOOGLE_REFRESH_TOKEN` |
-| Tool timeouts on Vercel | Function `maxDuration` too low | Raise in `vercel.json` / plan limits |
-| Email/Docs 403 | Wrong account / APIs / scopes | Fix Cloud Console; re-auth with `gmail.send` + `documents` |
+| `/sse` returns 501 | Expected on Vercel | Use `/mcp` or local HTTP for SSE |
+| Tools fail with re-auth guidance | Revoked/expired refresh token | Re-run `npm run auth`, update Vercel var |
+| `/ready` is 503 | No refresh token loaded | Set `GOOGLE_REFRESH_TOKEN` (do not rely on `token.json` on Vercel) |
+| Tool timeouts | `maxDuration` too low for plan | Raise in `vercel.json` within plan limits |
+| Email/Docs 403 | Wrong Google account or API not enabled / missing scopes | Fix Cloud Console APIs; re-auth with `gmail.send` + `documents` scopes |
 
 ---
 
@@ -369,7 +287,7 @@ Keep using **stdio** against a local `dist/index.js` build. Point remote-only ag
 | Phase | Effort |
 |-------|--------|
 | Local OAuth + HTTP smoke test | ~15–30 min |
-| Vercel or Railway project + env + first deploy | ~20–40 min |
+| Vercel project + env + first deploy | ~20–40 min |
 | Client wiring + end-to-end tool tests | ~20–40 min |
 | Custom domain / hardening | as needed |
 
@@ -377,24 +295,12 @@ Keep using **stdio** against a local `dist/index.js` build. Point remote-only ag
 
 ## 11. Definition of done
 
-### Either platform
-
-- [ ] Service is live on an HTTPS URL
-- [ ] `GET /health` → `200` / `{ "status": "ok" }`
+- [ ] Service is live on a Vercel HTTPS URL
+- [ ] `GET /health` → `200` with `sessionMode: "stateless"`
 - [ ] `GET /ready` → `200` with `hasRefreshToken: true`
 - [ ] Unauthenticated `/mcp` → `401` when `MCP_API_KEY` is set
-- [ ] MCP client can list tools and call `send_email` and `append_to_google_doc`
-- [ ] Secrets exist only in host env vars (not in git)
-
-### Vercel-specific
-
-- [ ] `/health` reports `sessionMode: "stateless"`
-- [ ] Clients use Streamable HTTP `/mcp` (not SSE)
-
-### Railway-specific
-
-- [ ] Container healthy; logs show listen on `0.0.0.0`
-- [ ] Optional: legacy SSE works if required by a client
+- [ ] MCP client can list tools and successfully call `send_email` and `append_to_google_doc` via `/mcp`
+- [ ] Secrets exist only in Vercel Environment Variables (not in git)
 
 ---
 
@@ -404,5 +310,4 @@ Keep using **stdio** against a local `dist/index.js` build. Point remote-only ag
 - [problemStatement.md](./problemStatement.md) — product requirements
 - [../README.md](../README.md) — local setup and client snippets
 - [../.env.example](../.env.example) — environment template
-- [../vercel.json](../vercel.json) — Vercel function settings
-- [../railway.toml](../railway.toml) — Railway Docker + healthcheck
+- [../vercel.json](../vercel.json) — build + function `maxDuration`

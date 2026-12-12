@@ -192,16 +192,11 @@ const tools = await client.listTools();
 
 ---
 
-## Deploy (Vercel or Railway)
+## Deploy on Vercel
 
-Full steps: [Doc/deployment-plan.md](Doc/deployment-plan.md).
+Remote Streamable HTTP hosting uses `src/app.ts` + `vercel.json`. Full steps: [Doc/deployment-plan.md](Doc/deployment-plan.md).
 
-| Host | Entry | Notes |
-|------|--------|--------|
-| **Vercel** | `src/app.ts` + `vercel.json` | Stateless Streamable HTTP `/mcp` (legacy SSE → `501`) |
-| **Railway** | `Dockerfile` + `railway.toml` | Stateful `/mcp` + legacy `/sse` |
-
-Minimum env vars on either host:
+Minimum Vercel Environment Variables:
 
 ```env
 GOOGLE_CLIENT_ID=...
@@ -210,13 +205,9 @@ GOOGLE_REFRESH_TOKEN=...
 MCP_API_KEY=<strong-random-secret>
 ```
 
-`HOST` / `MCP_TRANSPORT` default to `0.0.0.0` and `http` when `VERCEL` or Railway platform env is present. After deploy, connect clients to `https://<your-domain>/mcp` with `Authorization: Bearer <MCP_API_KEY>`.
+`HOST` / `MCP_TRANSPORT` default to `0.0.0.0` and `http` when `VERCEL` is set. After deploy, connect clients to `https://<project>.vercel.app/mcp` with `Authorization: Bearer <MCP_API_KEY>`. Legacy `/sse` returns `501` on Vercel (use local `npm run start:http` for SSE).
 
 ```bash
-# Railway image smoke test
-npm run docker:build
-npm run docker:run
-
 # Vercel local runtime (after vercel link + env)
 npm run vercel:dev
 ```

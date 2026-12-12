@@ -90,7 +90,7 @@ Project-M3-MCP Server/
 │   ├── ProblemStatement.txt      # Product requirements
 │   ├── problemStatement.md       # Markdown copy of requirements
 │   ├── architecture.md           # This document
-│   └── deployment-plan.md        # Vercel + Railway deploy guide
+│   └── deployment-plan.md        # Vercel deploy guide
 ├── src/
 │   ├── index.ts                  # CLI entry: load config, pick transport
 │   ├── app.ts                    # Vercel Express default export (stateless HTTP)
@@ -112,9 +112,6 @@ Project-M3-MCP Server/
 ├── logs/                         # Runtime logs (gitignored)
 ├── .env.example
 ├── .gitignore
-├── .dockerignore
-├── Dockerfile                 # Multi-stage image for Railway
-├── railway.toml               # Docker builder + /health + HTTP start
 ├── vercel.json                # Vercel maxDuration + build
 ├── package.json
 ├── tsconfig.json
@@ -209,13 +206,13 @@ Project-M3-MCP Server/
 | Route | Protocol | Role |
 |-------|----------|------|
 | `POST/GET/DELETE /mcp` | Streamable HTTP (2025-03-26+) | Primary remote transport |
-| `GET /sse` | Legacy SSE | Older MCP clients (**Railway / local only**) |
+| `GET /sse` | Legacy SSE | Older MCP clients (**local HTTP only**) |
 | `POST /messages?sessionId=` | Legacy SSE posts | Paired with `/sse` |
 | `GET /health` | — | Liveness (no auth) |
 | `GET /ready` | — | Readiness (no auth) |
 
-- Optional `Authorization: Bearer <MCP_API_KEY>` on all non-health routes (required on public/cloud).
-- **Stateful mode** (Railway / `npm run start:http`): in-memory session map capped at `MAX_SESSIONS`; graceful SIGINT/SIGTERM.
+- Optional `Authorization: Bearer <MCP_API_KEY>` on all non-health routes (required on Vercel / public HTTP).
+- **Stateful mode** (`npm run start:http`): in-memory session map capped at `MAX_SESSIONS`; graceful SIGINT/SIGTERM.
 - **Stateless mode** (Vercel via `src/app.ts`): per-request transport + `enableJsonResponse`; `/sse` and `/messages` return `501`.
 
 ### 6.8 Logging & Errors
@@ -301,9 +298,9 @@ Developer    auth-setup.ts     Browser      Google OAuth
 | `GOOGLE_REDIRECT_URI` | no | `http://localhost:3001/oauth2callback` | Must match Google Console |
 | `GOOGLE_REFRESH_TOKEN` | yes* | from `token.json` | Long-lived refresh token |
 | `PORT` | no | `3000` | HTTP listen port |
-| `HOST` | no | `127.0.0.1` locally; `0.0.0.0` on Railway/Vercel/PaaS if unset | HTTP bind address (listen path) |
-| `MCP_API_KEY` | yes when HTTP is public / serverless | — | Bearer token for HTTP |
-| `MCP_TRANSPORT` | no | `stdio` locally; `http` on Railway/Vercel/PaaS if unset | `stdio` or `http` |
+| `HOST` | no | `127.0.0.1` locally; `0.0.0.0` on Vercel if unset | HTTP bind address (local listen path) |
+| `MCP_API_KEY` | yes when HTTP is public / on Vercel | — | Bearer token for HTTP |
+| `MCP_TRANSPORT` | no | `stdio` locally; `http` on Vercel if unset | `stdio` or `http` |
 | `LOG_LEVEL` | no | `info` | Log verbosity |
 | `MAIL_PROVIDER` | no | `gmail` | `gmail` or `smtp` |
 | `SMTP_*` | if smtp | — | Host/user/pass/etc. |

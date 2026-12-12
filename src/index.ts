@@ -8,7 +8,7 @@ import { startHttpTransport } from "./transports/http.js";
 async function main(): Promise<void> {
   const config = loadConfig({ requireGoogleAuth: true });
 
-  // Cloud filesystems are ephemeral — log to stderr only (Railway / Vercel log drain)
+  // Cloud filesystems are ephemeral — log to stderr only (Vercel log drain)
   configureLogger({
     level: config.LOG_LEVEL,
     file: !isCloudPlatform(),

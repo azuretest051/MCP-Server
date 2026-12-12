@@ -25,10 +25,10 @@ const envSchema = z.object({
     .default("http://localhost:3001/oauth2callback"),
   GOOGLE_REFRESH_TOKEN: optionalNonEmpty,
   PORT: z.coerce.number().int().positive().default(3000),
-  /** Unset → loopback locally, `0.0.0.0` on Railway/Vercel/PaaS (see loadConfig). */
+  /** Unset → loopback locally, `0.0.0.0` on Vercel if unset (see loadConfig). */
   HOST: optionalNonEmpty,
   MCP_API_KEY: optionalNonEmpty,
-  /** Unset → `stdio` locally, `http` on Railway/Vercel/PaaS. */
+  /** Unset → `stdio` locally, `http` on Vercel. */
   MCP_TRANSPORT: transportSchema.optional(),
   LOG_LEVEL: logLevelSchema.default("info"),
   MAIL_PROVIDER: mailProviderSchema.default("gmail"),
@@ -60,23 +60,9 @@ export function isVercelPlatform(): boolean {
   return Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
 }
 
-/** True when Railway (or similar long-lived PaaS) injects platform env vars. */
-export function isRailwayPlatform(): boolean {
-  return Boolean(
-    process.env.RAILWAY_ENVIRONMENT ||
-      process.env.RAILWAY_SERVICE_NAME ||
-      process.env.RAILWAY_PROJECT_ID,
-  );
-}
-
-/** True when Railway, Vercel, or similar PaaS injects platform env vars. */
+/** True when deploying on Vercel (cloud / serverless). */
 export function isCloudPlatform(): boolean {
-  return Boolean(
-    isVercelPlatform() ||
-      isRailwayPlatform() ||
-      process.env.RENDER ||
-      process.env.FLY_APP_NAME,
-  );
+  return isVercelPlatform();
 }
 
 /** Serverless hosts (Vercel Functions) — no durable in-memory sessions. */
@@ -200,7 +186,7 @@ export function loadConfig(options?: {
     throw new Error(
       `MCP_API_KEY is required for public HTTP (HOST=${host}` +
         `${serverless ? ", serverless platform" : ""}). ` +
-        "Set a strong secret in Railway/Vercel env vars and send " +
+        "Set a strong secret in Vercel Environment Variables and send " +
         "`Authorization: Bearer <MCP_API_KEY>` from clients.",
     );
   }

@@ -16,8 +16,6 @@
     "dev:http": "tsx src/index.ts --http",
     "auth": "tsx scripts/auth-setup.ts",
     "typecheck": "tsc --noEmit",
-    "docker:build": "docker build -t universal-productivity-mcp .",
-    "docker:run": "docker run --rm -p 3000:3000 --env-file .env -e HOST=0.0.0.0 -e MCP_TRANSPORT=http universal-productivity-mcp",
     "vercel:dev": "vercel dev"
   },
   "engines": {
